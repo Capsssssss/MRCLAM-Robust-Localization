@@ -1,12 +1,14 @@
 # 基于 UTIAS MR.CLAM 的机器人定位复现
 
-[English](README.md) · [模型与参数](docs/methods.md) · [完整结果](results/metrics.csv)
+[English](README.md) · [中文数学推导](docs/derivations_CN.md) · [模型与参数](docs/methods.md) · [完整结果](results/metrics.csv)
 
-在已知地标地图和初始位姿的条件下，分别估计每台机器人的运动轨迹。一次运行可比较四种方法，包括纯里程计、标准扩展卡尔曼滤波（EKF）、99% 卡方门控 EKF 和新息饱和 EKF（IS-EKF）。
+在已知地标地图和初始位姿的条件下，分别估计每台机器人的运动轨迹。一次运行可比较五种方法，包括纯里程计、标准扩展卡尔曼滤波（EKF）、99% 卡方门控 EKF、新息饱和 EKF（IS-EKF）和无迹卡尔曼滤波（UKF）。
 
 项目复现了 [Fang 等人](https://www.merl.com/publications/TR2021-078) 的离散时间 IS-EKF 算法。这里将它应用于 MR.CLAM 的真实距离和方位观测，使用本项目的传感器模型和参数。下表是本项目实测结果，原文的仿真实验不在复现范围内。
 
-![Dataset 1 中机器人 1 的四种定位方法随时间变化的位置误差，单位为米](results/errors.png)
+![机器人 1 前 90 秒的参考轨迹与五种方法的估计轨迹](results/trajectories.png)
+
+六幅图的坐标比例相同。虚线为参考轨迹，圆点和方块分别标出起点与终点。轨迹图默认展示前 90 秒，误差图与表格使用全程数据。
 
 ## 运行复现实验
 
@@ -30,32 +32,37 @@ python -m mrclam data/MRCLAM_Dataset1.zip --robots 1 2 3 4 5 --output runs/datas
 python tests/compare_metrics.py runs/dataset1/metrics.csv
 ```
 
-第二条命令会核对全部 20 行指标。只看单台机器人时，可用解压目录运行 `python -m mrclam data/MRCLAM_Dataset1 --robots 3`。默认输出到 `runs/latest`，再次使用同一输出目录会覆盖其中的两个同名文件。
+第二条命令会核对全部 25 行指标。只看单台机器人时，可用解压目录运行 `python -m mrclam data/MRCLAM_Dataset1 --robots 3`。默认输出到 `runs/latest`，再次使用同一输出目录会覆盖其中的三个同名文件。
 
 - `metrics.csv` 包含评分样本数、地标观测数、更新次数、限幅次数、位置均方根误差和位置误差的第 95 百分位数。
 - `errors.png` 展示命令中第一台机器人的每秒位置均方根误差。左侧标注为全程均方根误差。
+- `trajectories.png` 展示第一台机器人的平面轨迹。添加 `--trajectory-seconds 30` 查看前 30 秒，或用 `--trajectory-seconds 0` 查看全程。此选项只改变轨迹图。
 
 ## Dataset 1 实测结果
 
-表中位置均方根误差（RMSE）的单位为米，数值越小越好。四种方法对每台机器人使用相同的评分时刻。
+![机器人 1 的五种定位方法每秒位置均方根误差](results/errors.png)
 
-| 机器人 | 纯里程计 | EKF | 99% 门控 EKF | IS-EKF |
-|---:|---:|---:|---:|---:|
-| 1 | 5.145 | 1.812 | **0.218** | 1.291 |
-| 2 | 4.495 | 1.793 | **0.201** | 0.671 |
-| 3 | 6.181 | 1.347 | **0.272** | 1.379 |
-| 4 | 1.661 | 2.720 | **0.299** | 3.023 |
-| 5 | 6.261 | 1.807 | **0.262** | 1.151 |
+表中位置均方根误差（RMSE）的单位为米，数值越小越好。五种方法对每台机器人使用相同的评分时刻。
+
+| 机器人 | 纯里程计 | EKF | 99% 门控 EKF | IS-EKF | UKF |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 5.145 | 1.812 | **0.218** | 1.291 | 1.808 |
+| 2 | 4.495 | 1.793 | **0.201** | 0.671 | 1.784 |
+| 3 | 6.181 | 1.347 | **0.272** | 1.379 | 1.347 |
+| 4 | 1.661 | 2.720 | **0.299** | 3.023 | 2.694 |
+| 5 | 6.261 | 1.807 | **0.262** | 1.151 | 1.804 |
+
+按未舍入的结果，五台机器人的 UKF 位置 RMSE 均比标准 EKF 略低。机器人 3 的差值仅约 0.00031 米，因此两者在表中均为 1.347 米。机器人 4 的差值最大，约为 0.027 米。
 
 在这组数据和当前参数下，99% 门控 EKF 在五台机器人上的误差均为最低。IS-EKF 相比标准 EKF 在机器人 1、2、5 上降低了误差，在机器人 3、4 上误差更高。方法排名会随数据和参数变化。本实验只使用静态地标观测，各台机器人独立定位。
 
 ## 代码导读
 
-[数据读取](mrclam/data.py) 负责时间对齐和条码映射，[滤波器](mrclam/filters.py) 实现预测与观测更新，[回放程序](mrclam/replay.py) 按时间处理事件并评分。[方法说明](docs/methods.md) 列出了公式、参数和评分规则。
+[数据读取](mrclam/data.py) 负责时间对齐和条码映射，[EKF](mrclam/filters.py) 和 [UKF](mrclam/ukf.py) 分别实现预测与观测更新，[回放程序](mrclam/replay.py) 按时间处理事件并评分。[方法说明](docs/methods.md) 列出了公式、参数和评分规则。
 
 ## 来源与使用说明
 
-本仓库独立实现了相关算法。[指标表](results/metrics.csv)和[误差图](results/errors.png)由本项目在 UTIAS MR.CLAM Dataset 1 上运行生成。请从 [UTIAS 官网](https://asrl.utias.utoronto.ca/datasets/mrclam/)获取数据，并按官网要求引用 Leung 等人的数据集论文。使用 IS-EKF 时请同时引用 Fang 等人的论文。
+本仓库独立实现了相关算法。[指标表](results/metrics.csv)、[轨迹图](results/trajectories.png)和[误差图](results/errors.png)由本项目在 UTIAS MR.CLAM Dataset 1 上运行生成。请从 [UTIAS 官网](https://asrl.utias.utoronto.ca/datasets/mrclam/)获取数据，并按官网要求引用 Leung 等人的数据集论文。使用 IS-EKF 时请同时引用 Fang 等人的论文。
 
 仓库未收录 UTIAS 原始数据、第三方源码包或论文副本。目前尚未为本仓库授予开源许可证。引用作品和外部依赖各自适用其原有的使用条款。
 
@@ -63,3 +70,5 @@ python tests/compare_metrics.py runs/dataset1/metrics.csv
 
 - K. Y. K. Leung, Y. Halpern, T. D. Barfoot and H. H. T. Liu. [The UTIAS Multi-Robot Cooperative Localization and Mapping Dataset](https://doi.org/10.1177/0278364911398404). *International Journal of Robotics Research*, 30(8), 969–974, 2011.
 - H. Fang, M. A. Haile and Y. Wang. [Robust Extended Kalman Filtering for Systems with Measurement Outliers](https://doi.org/10.1109/TCST.2021.3077535). *IEEE Transactions on Control Systems Technology*, 30(2), 795–802. [MERL report](https://www.merl.com/publications/TR2021-078).
+- E. A. Wan and R. van der Merwe. [The Unscented Kalman Filter for Nonlinear Estimation](https://doi.org/10.1109/ASSPCC.2000.882463), 2000.
+- S. J. Julier and J. K. Uhlmann. [Unscented Filtering and Nonlinear Estimation](https://doi.org/10.1109/JPROC.2003.823141). *Proceedings of the IEEE*, 92(3), 401–422, 2004.

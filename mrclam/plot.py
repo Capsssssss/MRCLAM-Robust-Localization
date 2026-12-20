@@ -9,16 +9,17 @@ STYLES = {
     "ekf": ("EKF", "#2854a7"),
     "gated_99": ("99% gate", "#007a6a"),
     "is_ekf": ("IS-EKF", "#b54b1c"),
+    "ukf": ("UKF", "#7746b4"),
 }
 
 
 def plot_errors(robot, times, errors, rows, path):
-    fig = Figure(figsize=(11, 6.3), facecolor="white")
-    axes = fig.subplots(4, 1, sharex=True)
+    fig = Figure(figsize=(11, 7.6), facecolor="white")
+    axes = fig.subplots(len(rows), 1, sharex=True)
     fig.subplots_adjust(left=0.195, right=0.965, top=0.81, bottom=0.12, hspace=0.21)
     ink = "#182f46"
     fig.text(.04, .91, f"Robot {robot}   /   Position error", color=ink, size=20, weight="bold")
-    fig.text(.04, .856, "Each curve shows 1-second RMSE. All four panels use the same scale.",
+    fig.text(.04, .856, "Each curve shows 1-second RMSE in metres. All panels use the same scale.",
              size=11, color="#516679")
     seconds = times.astype(int)
     extent = int(seconds[-1]) + 1
@@ -45,4 +46,43 @@ def plot_errors(robot, times, errors, rows, path):
         ax.text(-.19, .32, f"{row['rmse_m']:.3f} m RMSE", color=ink, size=10,
                 transform=ax.transAxes)
     axes[-1].set_xlabel("Elapsed time (s)", labelpad=9, color=ink)
+    fig.savefig(path, dpi=150, metadata={"Software": "MR.CLAM localization benchmark"})
+
+
+def plot_trajectories(robot, times, truth, paths, seconds, path):
+    """Use one coordinate frame for all paths, with gaps in unsupported truth."""
+    end = min(times[-1], seconds) if seconds else times[-1]
+    stop = np.searchsorted(times, end, side="right")
+    reference = truth[:stop]
+    tracks = [("Ground truth", "#253b50", reference)]
+    tracks.extend((*STYLES[key], xy[:stop]) for key, xy in paths.items())
+    points = np.vstack([xy for _, _, xy in tracks])
+    low, high = np.nanmin(points, axis=0), np.nanmax(points, axis=0)
+    cx, cy = (low + high) / 2
+    width = max(high[0] - low[0], 1.35 * (high[1] - low[1]), 1.) * 1.13
+    height = width / 1.35
+    fig = Figure(figsize=(12, 7.5), facecolor="white")
+    axes = fig.subplots(2, 3, sharex=True, sharey=True)
+    fig.subplots_adjust(left=.072, right=.975, bottom=.10, top=.785, wspace=.09, hspace=.24)
+    fig.text(.048, .918, f"Robot {robot}   /   XY trajectories", size=20,
+             color="#182f46", weight="bold")
+    fig.text(.048, .864, f"0–{end:g} s    ·    Dashed line shows ground truth    ·    "
+             "Circle marks the start, square marks the end", size=11, color="#516679")
+    for i, (ax, (label, color, xy)) in enumerate(zip(axes.flat, tracks)):
+        ax.set(xlim=(cx - width / 2, cx + width / 2), ylim=(cy - height / 2, cy + height / 2),
+               aspect="equal", facecolor="#f5f8fa")
+        ax.set_axisbelow(True)
+        ax.grid(color="#dbe3ea", lw=.6)
+        ax.spines[:].set_visible(False)
+        ax.set_title(label, loc="left", color=color, fontsize=12, weight="bold")
+        ax.tick_params(length=0, labelcolor="#516679", pad=5, labelsize=9)
+        ax.xaxis.set_major_locator(MaxNLocator(5))
+        ax.yaxis.set_major_locator(MaxNLocator(5))
+        ax.plot(*xy.T, color=color, lw=1.7)
+        if i:
+            ax.plot(*reference.T, color="#162d43", linestyle=(0, (3, 4)), lw=.95, alpha=.75)
+        for point, marker in ((xy[0], "o"), (xy[-1], "s")):
+            ax.plot(*point, marker=marker, markersize=7, color=color, markeredgecolor="white")
+    fig.supxlabel("x (m)", y=.026, size=11, color="#182f46")
+    fig.supylabel("y (m)", x=.015, size=11, color="#182f46")
     fig.savefig(path, dpi=150, metadata={"Software": "MR.CLAM localization benchmark"})

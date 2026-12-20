@@ -1,6 +1,6 @@
 # Model and evaluation
 
-[English](../README.md) · [简体中文](../README_CN.md)
+[English](../README.md) · [简体中文](../README_CN.md) · [中文数学推导](derivations_CN.md)
 
 ## Recording and timing
 
@@ -10,30 +10,85 @@ Each run uses one recording and processes each robot independently. The input fo
 2. Interpolate the initial position and unwrapped heading from ground truth. From then on, robot ground truth is used only for scoring. The landmark coordinates form a known, fixed map.
 3. Resolve barcodes to landmark IDs. Exclude robot-to-robot sightings. Hold the previous speed and yaw rate between control timestamps. Split prediction at every landmark observation, including for odometry alone. Apply measurements at a control timestamp before recording that estimate.
 
-## Common EKF
+## Deriving the EKF update
 
-For state $(x,y,\theta)$, speed $v$, yaw rate $\omega$ and time step $\Delta t$, the midpoint motion model uses $\phi=\theta+\omega\Delta t/2$.
-
-$$
-\Delta x=v\Delta t\cos\phi,\qquad
-\Delta y=v\Delta t\sin\phi,\qquad
-\Delta\theta=\omega\Delta t
-$$
-
-The prediction uses $P^-=FPF^\top+Q\Delta t$, where $F$ is the motion Jacobian. For a landmark offset $(d_x,d_y)$, the predicted measurement is
+The state is $s=(x,y,\theta)^\top$. Use the midpoint heading $\phi=\theta+\omega\Delta t/2$ and distance $d=v\Delta t$. The motion increment is $(d\cos\phi,d\sin\phi,\omega\Delta t)^\top$. Differentiating its first two entries with respect to heading gives $-\Delta y$ and $\Delta x$. The Jacobian of the full motion is
 
 $$
-h=\begin{bmatrix}
-\sqrt{d_x^2+d_y^2}\\
-\operatorname{atan2}(d_y,d_x)-\theta
-\end{bmatrix}.
+F=\frac{\partial f}{\partial s}=
+\begin{bmatrix}
+1&0&-\Delta y\\
+0&1&\Delta x\\
+0&0&1
+\end{bmatrix}
 $$
 
-Wrap headings and bearing residuals to $[-\pi,\pi)$. Skip singular updates with predicted range below $10^{-8}$ m. For residual $r=z-h$, observation Jacobian $H$ and covariance $S=HP^-H^\top+R$, solve for the gain $K=P^-H^\top S^{-1}$. The EKF adds $Kr$ to the predicted state. The covariance uses the Joseph form with $A=I-KH$.
+With independent, zero-mean additive motion noise $w$, propagation of the linearized error $e^-\approx Fe+w$ gives $P^-=FPF^\top+Q\Delta t$. Here $Q$ is a variance rate. For landmark $(l_x,l_y)$ take $a=l_x-x$, $b=l_y-y$, $q=a^2+b^2$ and $\rho=\sqrt q$. The measurement is $h=(\rho,\operatorname{atan2}(b,a)-\theta)^\top$. Applying the chain rule gives
 
 $$
-P^+=AP^-A^\top+KRK^\top
+d\rho=\frac{a\,da+b\,db}{\rho},\qquad
+d\psi=\frac{a\,db-b\,da}{q}-d\theta,\qquad
+H=\begin{bmatrix}-a/\rho&-b/\rho&0\\ b/q&-a/q&-1\end{bmatrix}.
 $$
+
+The signs follow from $da=-dx$ and $db=-dy$. For independent sensor noise with covariance $R$, let $r=z-h(s^-)$ and $S=HP^-H^\top+R$. Expanding the covariance of $e^+=e^- -Kr$ gives
+
+$$
+P^+(K)=P^- - KHP^- - P^-H^\top K^\top + KSK^\top.
+$$
+
+Minimizing its trace gives $2KS-2P^-H^\top=0$. Solve $SK^\top=HP^-$ and apply $s^+=s^-+Kr$. The code uses the equivalent Joseph covariance expression in the settings section. The 99% gate follows from the two-dimensional chi-square tail $\Pr(X>t)=\exp(-t/2)$ under the Gaussian model, so $t=-2\log(0.01)$.
+
+## Scaled unscented Kalman filter
+
+The [UKF implementation](../mrclam/ukf.py) follows the unscented transform described by [Wan and van der Merwe](https://doi.org/10.1109/ASSPCC.2000.882463) and [Julier and Uhlmann](https://doi.org/10.1109/JPROC.2003.823141). Use $n=3$, $\alpha=1$, $\beta=2$, $\kappa=0$, $\lambda=\alpha^2(n+\kappa)-n=0$ and $c=n+\lambda=3$. Choose the lower triangular Cholesky factor $LL^\top=cP$. Each column $L_i$ supplies two opposite offsets.
+
+$$
+X_0=s,\qquad X_i=s+L_i,\qquad X_{i+n}=s-L_i,\qquad i=1,\ldots,n
+$$
+
+$$
+W_0^m=\lambda/c=0,\quad W_0^c=W_0^m+1-\alpha^2+\beta=2,\quad
+W_i^m=W_i^c=1/(2c)=1/6\quad (i=1,\ldots,6)
+$$
+
+The offsets cancel in the mean and their weighted outer products sum to $LL^\top/c=P$ in local coordinates. For any transformed points $Y_i$, average linear coordinates with $W_i^m$. For an angle $u$ use the circular mean below and wrap each angular difference into $[-\pi,\pi)$. Denote this wrapped subtraction by $\ominus$.
+
+$$
+\bar u=\operatorname{atan2}\left(\sum_i W_i^m\sin u_i,\sum_i W_i^m\cos u_i\right)
+$$
+
+Propagate all seven points through the midpoint model. Take the weighted mean $s^-$ of $Y_i=f(X_i)$. Add process noise once per prediction interval.
+
+$$
+D_i=Y_i\ominus s^-,\qquad P^-=\sum_i W_i^c D_iD_i^\top+Q\Delta t
+$$
+
+Regenerate points $X_i^-$ from $(s^-,P^-)$ to include process noise in the correction. Project $Z_i=h(X_i^-)$ and compute the mean $\bar z$. Set $A_i=X_i^-\ominus s^-$ and $B_i=Z_i\ominus\bar z$.
+
+$$
+S=\sum_i W_i^c B_iB_i^\top+R,\qquad C=\sum_i W_i^c A_iB_i^\top.
+$$
+
+The same least-squares argument gives $KS=C$. Wrap the updated heading and symmetrize the covariance to remove floating-point asymmetry. A predicted range below $10^{-8}$ m at any point makes the bearing undefined, so the UKF skips that observation.
+
+$$
+s^+=s^-+K(z\ominus\bar z),\qquad P^+=P^- - KSK^\top.
+$$
+
+### A one-metre check
+
+Start at zero heading with diagonal covariance and heading standard deviation $\sigma_\theta$. For a straight one-metre step, four off-centre points advance one metre along $x$. Two advance $\cos(\sqrt{3}\sigma_\theta)$ metres along $x$. Their weighted mean displacement is $(2+\cos(\sqrt{3}\sigma_\theta))/3$. The [tests](../tests/test_ukf.py) verify this result and check EKF linearization by finite differences.
+
+## Filter settings
+
+The EKF uses $A=I-KH$ and the Joseph form
+
+$$
+P^+=AP^-A^\top+KRK^\top.
+$$
+
+All estimators use the same initial pose and midpoint motion. The EKF variants and UKF share the following covariance settings. EKF skips singular measurements with predicted range below $10^{-8}$ m.
 
 | Setting | Value |
 |---|---|

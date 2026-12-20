@@ -23,6 +23,7 @@ runs/
 *.png
 !/results/metrics.csv
 !/results/errors.png
+!/results/trajectories.png
 
 # Keep local notes and drafts outside the release
 *.pdf
@@ -35,4 +36,5 @@ research_*/
 !/README.md
 !/README_CN.md
 !/docs/methods.md
+!/docs/derivations_CN.md
 /mrclam_*.py

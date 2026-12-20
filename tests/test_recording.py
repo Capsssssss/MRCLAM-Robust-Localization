@@ -8,7 +8,7 @@ import numpy as np
 
 from mrclam.__main__ import run
 from mrclam.data import load
-from mrclam.replay import METHODS, replay
+from mrclam.replay import METHODS, replay, replay_path
 
 # Synthetic straight line at 1 m/s with one landmark at x = 3 m.
 FILES = {
@@ -42,17 +42,38 @@ class RecordingTests(unittest.TestCase):
                 self.assertTrue(np.isnan(record.truth_xy[2]).all())
                 self.assertTrue(np.isfinite(record.truth_xy[3]).all())
 
-    def test_every_method_follows_exact_line(self):
+    def test_straight_line_with_heading_uncertainty(self):
         recording = load(self.zip)
         for method in METHODS:
             _, row = replay(recording, method)
-            self.assertAlmostEqual(row["rmse_m"], 0.)
+            if method == "ukf":
+                # Averaging rotated velocities shortens the mean displacement.
+                self.assertGreater(row["rmse_m"], 0.)
+                self.assertLess(row["rmse_m"], .002)
+            else:
+                self.assertAlmostEqual(row["rmse_m"], 0.)
             self.assertEqual(row["samples"], 3)
             self.assertEqual(row["updates"], 0 if method == "odometry" else 2)
+
+    def test_truth_only_affects_scores_after_initialization(self):
+        recording = load(self.root)
+        path, errors, _ = replay_path(recording, "ukf")
+        self.assertTrue(np.isnan(errors[2]))
+        recording.truth_xy[1:] += 10
+        again, changed, _ = replay_path(recording, "ukf")
+        np.testing.assert_array_equal(again, path)
+        self.assertGreater(changed[-1], 10)
 
     def test_output_files(self):
         output = self.root / "out"
         run(self.zip, [1], output)
         with (output / "metrics.csv").open(encoding="utf-8") as stream:
             self.assertEqual([row["method"] for row in csv.DictReader(stream)], list(METHODS))
-        self.assertEqual((output / "errors.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        for name in ("errors.png", "trajectories.png"):
+            self.assertEqual((output / name).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+        full = self.root / "full"
+        run(self.zip, [1], full, trajectory_seconds=0)
+        run(self.zip, [1], output, trajectory_seconds=.5)
+        self.assertEqual((output / "metrics.csv").read_bytes(), (full / "metrics.csv").read_bytes())
+        self.assertNotEqual((output / "trajectories.png").read_bytes(),
+                            (full / "trajectories.png").read_bytes())

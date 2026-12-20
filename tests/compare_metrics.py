@@ -20,7 +20,7 @@ def read_table(path):
 def compare(path):
     reference, actual = read_table(REFERENCE), read_table(path)
     if actual.keys() != reference.keys():
-        raise ValueError("Expected Dataset 1, robots 1 to 5, with all four methods")
+        raise ValueError("Expected Dataset 1, robots 1 to 5, with all five methods")
     for key, row in reference.items():
         for field in ("samples", "observations", "updates", "clipped", "rmse_m", "p95_m"):
             expected, value = row[field], actual[key][field]
