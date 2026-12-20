@@ -2,6 +2,8 @@
 
 [English](README.md) · [中文数学推导](docs/derivations_CN.md) · [模型与参数](docs/methods.md) · [完整结果](results/metrics.csv)
 
+**[九组数据集实验报告](docs/benchmark_CN.md)** · 45 条轨迹、六种方法、三轮独立回放，比较定位精度、实际耗时、CPU 时间和内存占用。下方示例使用 Dataset 1。
+
 在已知地标地图和初始位姿的条件下，分别估计每台机器人的运动轨迹。一次运行可比较六种方法，包括纯里程计、标准扩展卡尔曼滤波（EKF）、99% 卡方门控 EKF、新息饱和 EKF（IS-EKF）、无迹卡尔曼滤波（UKF）和 Bootstrap 粒子滤波（PF）。
 
 项目复现了 [Fang 等人](https://www.merl.com/publications/TR2021-078) 的离散时间 IS-EKF 算法。这里将它应用于 MR.CLAM 的真实距离和方位观测，使用本项目的传感器模型和参数。下表是本项目实测结果，原文的仿真实验不在复现范围内。
@@ -10,7 +12,7 @@
 
 六幅图的坐标比例相同。虚线为参考轨迹，圆点和方块分别标出起点与终点。轨迹图默认展示前 90 秒，误差图与表格使用全程数据。
 
-## 运行复现实验
+## 复现 Dataset 1 实验
 
 在仓库根目录使用 Python 3.10 或更高版本。示例结果的运行环境为 Python 3.14.7、NumPy 2.5.4 和 Matplotlib 3.11.2。
 

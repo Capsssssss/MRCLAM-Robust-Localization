@@ -2,6 +2,8 @@
 
 [简体中文](README_CN.md) · [Model and parameters](docs/methods.md) · [Reference results](results/metrics.csv)
 
+**[Nine-dataset benchmark](docs/benchmark.md)** · 45 robot trajectories, six estimators, three passes. Compare position accuracy, elapsed time, CPU time and resident memory. The examples below focus on Dataset 1.
+
 Compare six estimators on recorded robot motion. Each robot starts at a known pose and localizes against a fixed landmark map. Run odometry, a standard extended Kalman filter (EKF), a 99% gated EKF, an innovation-saturated EKF (IS-EKF), an unscented Kalman filter (UKF) and a bootstrap particle filter (PF) with one command.
 
 This project implements the discrete IS-EKF of [Fang et al.](https://www.merl.com/publications/TR2021-078) for real range and bearing measurements. The sensor model, tuning and evaluation use MR.CLAM. The reference numbers below come from this implementation and experiment.
@@ -10,7 +12,7 @@ This project implements the discrete IS-EKF of [Fang et al.](https://www.merl.co
 
 All panels use the same scale. Dashed paths show ground truth, circles mark starts and squares mark endpoints. The map shows the first 90 seconds. The scores and error curves cover the full recording.
 
-## Reproduce the comparison
+## Reproduce the Dataset 1 comparison
 
 Use Python 3.10 or newer from the repository root. The example was generated with Python 3.14.7, NumPy 2.5.4 and Matplotlib 3.11.2.
 

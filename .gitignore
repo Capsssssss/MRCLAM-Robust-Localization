@@ -26,6 +26,12 @@ runs/
 !/results/trajectories.png
 !/results/particles.png
 !/results/pf_runs.csv
+!/results/benchmark/measurements.csv
+!/results/benchmark/trajectories.csv
+!/results/benchmark/summary.csv
+!/results/benchmark/accuracy.png
+!/results/benchmark/resources.png
+progress.jsonl
 
 # Keep local notes and drafts outside the release
 *.pdf
@@ -39,4 +45,6 @@ research_*/
 !/README_CN.md
 !/docs/methods.md
 !/docs/derivations_CN.md
+!/docs/benchmark.md
+!/docs/benchmark_CN.md
 /mrclam_*.py
