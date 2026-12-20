@@ -1,0 +1,38 @@
+# Local environments and tools
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.env
+.env.*
+
+# External inputs and regenerated runs
+data/
+*.dat
+*.zip
+*.tar*
+MRCLAM_Dataset*/
+MRSLAM_Dataset*/
+runs/
+*.csv
+*.png
+!/results/metrics.csv
+!/results/errors.png
+
+# Keep local notes and drafts outside the release
+*.pdf
+*.doc*
+*.tex
+*.ipynb
+notes/
+research_*/
+*.md
+!/README.md
+!/README_CN.md
+!/docs/methods.md
+/mrclam_*.py

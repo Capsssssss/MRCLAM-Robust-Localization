@@ -1,0 +1,58 @@
+import csv
+import tempfile
+import unittest
+from pathlib import Path
+from zipfile import ZipFile
+
+import numpy as np
+
+from mrclam.__main__ import run
+from mrclam.data import load
+from mrclam.replay import METHODS, replay
+
+# Synthetic straight line at 1 m/s with one landmark at x = 3 m.
+FILES = {
+    "Barcodes.dat": "2 13\n6 42\n",
+    "Landmark_Groundtruth.dat": "6 3 0 0 0\n",
+    "Robot1_Groundtruth.dat": "10 0 0 0\n10.5 .5 0 0\n11.5 1.5 0 0\n",
+    "Robot1_Odometry.dat": "10.5 1 0\n10 1 0\n11 1 0\n11.5 1 0\n",
+    "Robot1_Measurement.dat": "11.5 42 1.5 0\n10.5 13 7 1\n10.25 42 2.75 0\n",
+}
+
+
+class RecordingTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        folder = self.root / "recording"
+        folder.mkdir()
+        self.zip = self.root / "sample.zip"
+        with ZipFile(self.zip, "w") as archive:
+            for name, contents in FILES.items():
+                (folder / name).write_text(contents, encoding="ascii")
+                archive.writestr("recording/" + name, contents)
+
+    def test_alignment_sorting_barcode_filter_and_gap(self):
+        for path in (self.root, self.root / "recording", self.zip):
+            with self.subTest(path=path):
+                record = load(path)
+                np.testing.assert_allclose(record.controls[:, 0], [0, .5, 1, 1.5])
+                self.assertEqual([x[0] for x in record.observations], [.25, 1.5])
+                self.assertTrue(np.isnan(record.truth_xy[2]).all())
+                self.assertTrue(np.isfinite(record.truth_xy[3]).all())
+
+    def test_every_method_follows_exact_line(self):
+        recording = load(self.zip)
+        for method in METHODS:
+            _, row = replay(recording, method)
+            self.assertAlmostEqual(row["rmse_m"], 0.)
+            self.assertEqual(row["samples"], 3)
+            self.assertEqual(row["updates"], 0 if method == "odometry" else 2)
+
+    def test_output_files(self):
+        output = self.root / "out"
+        run(self.zip, [1], output)
+        with (output / "metrics.csv").open(encoding="utf-8") as stream:
+            self.assertEqual([row["method"] for row in csv.DictReader(stream)], list(METHODS))
+        self.assertEqual((output / "errors.png").read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
