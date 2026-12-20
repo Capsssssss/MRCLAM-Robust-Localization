@@ -116,6 +116,66 @@ $$
 
 The update uses $K\tilde r$ with the same gain and covariance formula as the standard EKF. Initialize each channel with $\sigma_i=9$ and $\epsilon_i=0.5$ once per robot. All landmarks share this pair of channels. The numerical settings are fixed for this benchmark. IS-EKF runs without the 99% gate.
 
+## Bootstrap particle filter
+
+The [implementation](../mrclam/pf.py) uses the motion transition as its proposal, following [Gordon, Salmond and Smith](https://doi.org/10.1049/ip-f-2.1993.0015). The resampling rule follows the [particle filtering tutorial](https://doi.org/10.1109/78.978374) by Arulampalam et al. The experiment applies these methods to MR.CLAM.
+
+### 1. From Bayes’ rule to particle weights
+
+Let $s_k=(x,y,\theta)^\top$ denote pose, $u_k$ the control over the interval, and $z_k$ the range and bearing observation. Given the previous posterior $p_{k-1}$ and conditionally independent sensor noise, the posterior density satisfies
+
+$$
+p_k(s)\propto p(z_k\mid s)\int p(s\mid s',u_k)\,p_{k-1}(s')\,ds'.
+$$
+
+Approximate the previous posterior by a sum of point masses. Draw $N$ initial poses from $\mathcal N(s_0,0.05^2 I_3)$ with weights $1/N$. The proposal $q$ is the midpoint motion model plus independent noise $\eta_i\sim\mathcal N(0,Q\Delta t)$, with heading wrapped after each step.
+
+$$
+p_{k-1}(s)\approx\sum_i w_{k-1}^{(i)}\delta(s-s_{k-1}^{(i)}),\qquad
+s_k^{(i)}=f(s_{k-1}^{(i)},u_k)+\eta_i
+$$
+
+The transition cancels the proposal in the importance ratio. A prediction with no observation preserves the weights. Successive observations accumulate evidence until resampling.
+
+$$
+\tilde w_k^{(i)}=w_{k-1}^{(i)}p(z_k\mid s_k^{(i)})
+\frac{p(s_k^{(i)}\mid s_{k-1}^{(i)},u_k)}{q(s_k^{(i)}\mid s_{k-1}^{(i)},z_k,u_k)}
+=w_{k-1}^{(i)}p(z_k\mid s_k^{(i)}).
+$$
+
+### 2. Range and bearing likelihood
+
+Let $e_{r,i}$ be the range residual and $e_{b,i}$ the bearing residual wrapped to $[-\pi,\pi)$. Independent Gaussian channel errors give the following log weights up to a common constant. Subtracting the maximum before exponentiation prevents all likelihoods from underflowing together.
+
+$$
+\ell_i=\log w_{k-1}^{(i)}-\frac12\left[
+\left(\frac{e_{r,i}}{0.15}\right)^2+\left(\frac{e_{b,i}}{0.08}\right)^2
+\right],\qquad
+w_k^{(i)}=\frac{\exp(\ell_i-\ell_{\max})}{\sum_j\exp(\ell_j-\ell_{\max})}.
+$$
+
+A particle closer than $10^{-8}$ m to the landmark has undefined bearing and receives zero weight. If no positive-weight particle has a valid bearing, skip that observation. The estimate at an update is the weighted position before drawing new parents.
+
+$$
+\hat p_{xy}=\sum_i w_k^{(i)}(x_i,y_i)^\top,\qquad
+N_{\mathrm{eff}}=\frac{1}{\sum_i (w_k^{(i)})^2}.
+$$
+
+### 3. Effective sample size and systematic resampling
+
+Uniform weights give $N_{\mathrm{eff}}=N$. One particle holding all the mass gives 1. When $N_{\mathrm{eff}}<N/2$, draw one $u\sim U[0,1)$, place $N$ equally spaced points on the cumulative distribution and select parent indices as below. Each copy starts with weight $1/N$. This can duplicate particles and reduce diversity. The next motion step injects process noise.
+
+$$
+C_i=\sum_{a=1}^i w_k^{(a)},\qquad
+j_m=\min\{i:C_i>(m+u)/N\},\qquad m=0,\ldots,N-1.
+$$
+
+For example, with four weights $(0.8,0.1,0.05,0.05)$, ESS is about 1.53. Taking $u=0.1$ gives draws $0.025,0.275,0.525,0.775$. All four fall in the first interval. The resulting equal weights have ESS 4 even though only one distinct parent survives.
+
+![Particle weights, offspring counts and effective sample size](../results/particles.png)
+
+The first resampling snapshot shows position offsets from the prior weighted mean. Marker area is proportional to the prior weight, posterior weight or copy count, scaled separately in each panel. Pale dots show the original locations. The lower chart shows pre-resampling ESS for up to 100 updates. If resampling never occurs, the first update is shown instead.
+
 ## Scoring
 
 At each retained odometry timestamp, compute Euclidean position error in metres. Interpolate the reference position linearly. Exclude samples strictly inside a ground-truth gap longer than 0.5 s. Include exact reference timestamps on either side. These exclusions affect scoring only.

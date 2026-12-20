@@ -46,7 +46,9 @@ class RecordingTests(unittest.TestCase):
         recording = load(self.zip)
         for method in METHODS:
             _, row = replay(recording, method)
-            if method == "ukf":
+            if method == "pf":
+                self.assertLess(row["rmse_m"], .02)
+            elif method == "ukf":
                 # Averaging rotated velocities shortens the mean displacement.
                 self.assertGreater(row["rmse_m"], 0.)
                 self.assertLess(row["rmse_m"], .002)
@@ -57,19 +59,27 @@ class RecordingTests(unittest.TestCase):
 
     def test_truth_only_affects_scores_after_initialization(self):
         recording = load(self.root)
-        path, errors, _ = replay_path(recording, "ukf")
-        self.assertTrue(np.isnan(errors[2]))
-        recording.truth_xy[1:] += 10
-        again, changed, _ = replay_path(recording, "ukf")
-        np.testing.assert_array_equal(again, path)
-        self.assertGreater(changed[-1], 10)
+        for method in ("ukf", "pf"):
+            path, errors, _ = replay_path(recording, method)
+            self.assertTrue(np.isnan(errors[2]))
+            recording.truth_xy[1:] += 10
+            again, changed, _ = replay_path(recording, method)
+            np.testing.assert_array_equal(again, path)
+            self.assertGreater(changed[-1], 10)
+            recording.truth_xy[1:] -= 10
 
     def test_output_files(self):
         output = self.root / "out"
-        run(self.zip, [1], output)
+        run(self.zip, [1], output, seeds=(42, 45))
+        with (output / "pf_runs.csv").open(encoding="utf-8") as stream:
+            runs = list(csv.DictReader(stream))
+            self.assertEqual([r["seed"] for r in runs], ["42", "45"])
+            self.assertNotEqual(runs[0]["rmse_m"], runs[1]["rmse_m"])
         with (output / "metrics.csv").open(encoding="utf-8") as stream:
-            self.assertEqual([row["method"] for row in csv.DictReader(stream)], list(METHODS))
-        for name in ("errors.png", "trajectories.png"):
+            rows = list(csv.DictReader(stream))
+            self.assertEqual([row["method"] for row in rows], list(METHODS))
+            self.assertEqual(rows[-1]["rmse_m"], runs[0]["rmse_m"])
+        for name in ("errors.png", "trajectories.png", "particles.png"):
             self.assertEqual((output / name).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
         full = self.root / "full"
         run(self.zip, [1], full, trajectory_seconds=0)

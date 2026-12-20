@@ -24,6 +24,8 @@ runs/
 !/results/metrics.csv
 !/results/errors.png
 !/results/trajectories.png
+!/results/particles.png
+!/results/pf_runs.csv
 
 # Keep local notes and drafts outside the release
 *.pdf

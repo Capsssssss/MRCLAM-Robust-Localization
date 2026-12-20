@@ -10,11 +10,12 @@ STYLES = {
     "gated_99": ("99% gate", "#007a6a"),
     "is_ekf": ("IS-EKF", "#b54b1c"),
     "ukf": ("UKF", "#7746b4"),
+    "pf": ("PF", "#b12361"),
 }
 
 
 def plot_errors(robot, times, errors, rows, path):
-    fig = Figure(figsize=(11, 7.6), facecolor="white")
+    fig = Figure(figsize=(11, 8.7), facecolor="white")
     axes = fig.subplots(len(rows), 1, sharex=True)
     fig.subplots_adjust(left=0.195, right=0.965, top=0.81, bottom=0.12, hspace=0.21)
     ink = "#182f46"
@@ -54,9 +55,8 @@ def plot_trajectories(robot, times, truth, paths, seconds, path):
     end = min(times[-1], seconds) if seconds else times[-1]
     stop = np.searchsorted(times, end, side="right")
     reference = truth[:stop]
-    tracks = [("Ground truth", "#253b50", reference)]
-    tracks.extend((*STYLES[key], xy[:stop]) for key, xy in paths.items())
-    points = np.vstack([xy for _, _, xy in tracks])
+    tracks = [(*STYLES[key], xy[:stop]) for key, xy in paths.items()]
+    points = np.vstack([reference, *(xy for _, _, xy in tracks)])
     low, high = np.nanmin(points, axis=0), np.nanmax(points, axis=0)
     cx, cy = (low + high) / 2
     width = max(high[0] - low[0], 1.35 * (high[1] - low[1]), 1.) * 1.13
@@ -68,7 +68,7 @@ def plot_trajectories(robot, times, truth, paths, seconds, path):
              color="#182f46", weight="bold")
     fig.text(.048, .864, f"0–{end:g} s    ·    Dashed line shows ground truth    ·    "
              "Circle marks the start, square marks the end", size=11, color="#516679")
-    for i, (ax, (label, color, xy)) in enumerate(zip(axes.flat, tracks)):
+    for ax, (label, color, xy) in zip(axes.flat, tracks, strict=True):
         ax.set(xlim=(cx - width / 2, cx + width / 2), ylim=(cy - height / 2, cy + height / 2),
                aspect="equal", facecolor="#f5f8fa")
         ax.set_axisbelow(True)
@@ -79,10 +79,63 @@ def plot_trajectories(robot, times, truth, paths, seconds, path):
         ax.xaxis.set_major_locator(MaxNLocator(5))
         ax.yaxis.set_major_locator(MaxNLocator(5))
         ax.plot(*xy.T, color=color, lw=1.7)
-        if i:
-            ax.plot(*reference.T, color="#162d43", linestyle=(0, (3, 4)), lw=.95, alpha=.75)
+        ax.plot(*reference.T, color="#162d43", linestyle=(0, (3, 4)), lw=.95, alpha=.75)
         for point, marker in ((xy[0], "o"), (xy[-1], "s")):
             ax.plot(*point, marker=marker, markersize=7, color=color, markeredgecolor="white")
     fig.supxlabel("x (m)", y=.026, size=11, color="#182f46")
     fig.supylabel("y (m)", x=.015, size=11, color="#182f46")
+    fig.savefig(path, dpi=150, metadata={"Software": "MR.CLAM localization benchmark"})
+
+
+def plot_particles(robot, diagnostics, path):
+    """Illustrate one actual measurement and the pre-resampling ESS sequence."""
+    n, seed = diagnostics["particles"], diagnostics["seed"]
+    snap = diagnostics["snapshot"]
+    ess = diagnostics["ess"][:100]
+    ink, muted, accent = "#182f46", "#516679", STYLES["pf"][1]
+    fig = Figure(figsize=(12, 7.3), facecolor="white")
+    fig.text(.055, .918, f"Robot {robot}   /   Particle filter", size=20, weight="bold", color=ink)
+    if snap is None:
+        fig.text(.055, .8, "No valid landmark updates", color=muted)
+    else:
+        event = "First resampling" if snap.copies is not None else "First update"
+        fig.text(.055, .857, f"{n} particles   ·   Seed {seed}   ·   {event} at {snap.stamp:.3f} s"
+                 f"   ·   {diagnostics['resamples']:,} resampling events in the full run",
+                 size=11, color=muted)
+        grid = fig.add_gridspec(2, 3, left=.078, right=.961, bottom=.098, top=.768,
+                                height_ratios=[1.85, 1], hspace=.51, wspace=.27)
+        last = snap.copies if snap.copies is not None else snap.posterior
+        third = "Copies per parent" if snap.copies is not None else "No resampling"
+        panels = [("Prior weights", snap.prior, "#2854a7"),
+                  ("Posterior weights", snap.posterior, accent), (third, last, "#007a6a")]
+        # Display offsets so the three panels always have identical spatial limits.
+        delta = snap.xy - snap.prior @ snap.xy
+        half = max(.01, np.abs(delta).max() * 1.08)
+        for j, (title, values, color) in enumerate(panels):
+            ax = fig.add_subplot(grid[0, j])
+            ax.set(aspect="equal", xlim=(-half, half), ylim=(-half, half),
+                   xlabel="x offset (m)", facecolor="#f5f8fa")
+            if j == 0:
+                ax.set_ylabel("y offset (m)")
+            ax.set_title(title, color=color, fontsize=12, weight="bold", pad=9)
+            ax.scatter(*delta.T, s=4, color="#b5c5d2", alpha=.42, linewidths=0)
+            ax.scatter(*delta.T, s=90 * values / values.max(), color=color, alpha=.55, linewidths=0)
+            ax.spines[:].set_visible(False)
+            ax.tick_params(length=0, labelcolor=muted, labelsize=9)
+            ax.xaxis.set_major_locator(MaxNLocator(4))
+            ax.yaxis.set_major_locator(MaxNLocator(4))
+        ax = fig.add_subplot(grid[1, :])
+        x = np.arange(1, len(ess) + 1)
+        below = ess < n / 2
+        ax.axhline(n / 2, color=muted, ls="--", lw=1, label="Threshold N / 2")
+        ax.plot(x, ess, color="#2854a7", lw=1.25, marker=".", ms=4)
+        ax.scatter(x[below], ess[below], s=18, color=accent, zorder=3, label="Resampled")
+        ax.set(xlim=(.5, len(x) + .5), ylim=(-.04 * n, n * 1.04), ylabel="ESS",
+               xlabel="Landmark update index", facecolor="#f5f8fa")
+        ax.set_title("Effective sample size before resampling", loc="left",
+                     color=ink, fontsize=12, weight="bold", pad=11)
+        ax.legend(frameon=False, ncol=2, loc="lower right", bbox_to_anchor=(1., 1.01), fontsize=9)
+        ax.spines[:].set_visible(False)
+        ax.xaxis.set_major_locator(MaxNLocator(10, integer=True))
+        ax.tick_params(length=0, labelcolor=muted, labelsize=9)
     fig.savefig(path, dpi=150, metadata={"Software": "MR.CLAM localization benchmark"})
